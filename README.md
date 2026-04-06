@@ -153,6 +153,14 @@ uv run compare.py --compare
 
 ## How It Works
 
-- `compare.py` calls the Ollama REST API at `http://localhost:11434`
-- `evaluate.py` calls the Anthropic API using `claude-opus-4-6` as the judge
-- Results are stored as JSON under `results/`
+- `compare.py` uses the **OpenAI Python SDK** pointed at Ollama's OpenAI-compatible endpoint (`http://localhost:11434/v1`). This means you can swap Ollama for any OpenAI-compatible provider by setting two environment variables:
+
+  ```bash
+  export OPENAI_BASE_URL=https://api.openai.com/v1
+  export OPENAI_API_KEY=sk-...
+  ```
+
+  When these are not set, it defaults to Ollama running locally.
+
+- `evaluate.py` calls the Anthropic API using `claude-opus-4-6` as the judge.
+- Results are stored as JSON under `results/`.

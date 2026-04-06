@@ -1,12 +1,20 @@
 import base64
-import httpx
 import json
+import os
 import time
 import argparse
 from pathlib import Path
 from statistics import mean
 
-OLLAMA_BASE_URL = "http://localhost:11434"
+from openai import OpenAI
+
+# Ollama exposes an OpenAI-compatible API at /v1.
+# To switch providers, change OPENAI_BASE_URL and OPENAI_API_KEY in your environment.
+# e.g. for real OpenAI: OPENAI_BASE_URL=https://api.openai.com/v1  OPENAI_API_KEY=sk-...
+BASE_URL = os.environ.get("OPENAI_BASE_URL", "http://localhost:11434/v1")
+API_KEY = os.environ.get("OPENAI_API_KEY", "ollama")  # Ollama accepts any non-empty string
+
+client = OpenAI(base_url=BASE_URL, api_key=API_KEY)
 
 MODELS = {
     "gemma3": "gemma3:4b",
@@ -95,29 +103,36 @@ DEFAULT_TASKS = [
 
 
 def query_model(model: str, prompt: str, image_file: str | None = None) -> dict:
-    url = f"{OLLAMA_BASE_URL}/api/generate"
-    payload: dict = {
-        "model": model,
-        "prompt": prompt,
-        "stream": False,
-    }
+    messages: list[dict] = []
+
     if image_file:
         image_bytes = Path(image_file).read_bytes()
-        payload["images"] = [base64.b64encode(image_bytes).decode()]
+        b64 = base64.b64encode(image_bytes).decode()
+        messages.append({
+            "role": "user",
+            "content": [
+                {"type": "text", "text": prompt},
+                {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}"}},
+            ],
+        })
+    else:
+        messages.append({"role": "user", "content": prompt})
 
     start = time.perf_counter()
     try:
-        response = httpx.post(url, json=payload, timeout=120.0)
-        response.raise_for_status()
-        data = response.json()
+        response = client.chat.completions.create(
+            model=model,
+            messages=messages,
+        )
         elapsed = time.perf_counter() - start
+        usage = response.usage
         return {
             "model": model,
             "prompt": prompt,
-            "response": data.get("response", ""),
+            "response": response.choices[0].message.content,
             "elapsed_seconds": round(elapsed, 2),
-            "eval_count": data.get("eval_count"),
-            "prompt_eval_count": data.get("prompt_eval_count"),
+            "eval_count": usage.completion_tokens if usage else None,
+            "prompt_eval_count": usage.prompt_tokens if usage else None,
             "error": None,
         }
     except Exception as e:

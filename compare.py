@@ -10,7 +10,8 @@ OLLAMA_BASE_URL = "http://localhost:11434"
 
 MODELS = {
     "gemma3": "gemma3:4b",
-    "gemma4": "gemma4:latest",
+    "gemma4e2b": "gemma4:e2b",
+    "gemma4e4b": "gemma4:e4b",
 }
 
 RESULTS_DIR = Path("results")
@@ -336,35 +337,38 @@ def show_suite_comparison(suite_name: str) -> None:
         name: {r.get("task_id"): r for r in payload.get("results", [])}
         for name, payload in results.items()
     }
-    common_ids = sorted(set(by_task["gemma3"].keys()) & set(by_task["gemma4"].keys()))
+    all_ids = sorted(set().union(*[set(t.keys()) for t in by_task.values()]))
+    model_names = list(results.keys())
 
     print("\nPer-task timing and length")
-    print("-" * 80)
-    for task_id in common_ids:
-        r3 = by_task["gemma3"][task_id]
-        r4 = by_task["gemma4"][task_id]
+    print("-" * 100)
+    for task_id in all_ids:
+        parts = []
+        times = {}
+        for name in model_names:
+            r = by_task[name].get(task_id, {})
+            t = r.get("elapsed_seconds")
+            c = len(r.get("response") or "")
+            short = name.replace("gemma", "g")
+            parts.append(f"{short}={t}s/{c}ch")
+            if t is not None and not r.get("error"):
+                times[name] = t
 
-        t3 = r3.get("elapsed_seconds")
-        t4 = r4.get("elapsed_seconds")
-        c3 = len(r3.get("response") or "")
-        c4 = len(r4.get("response") or "")
-
-        if r3.get("error") or r4.get("error"):
+        if len(times) > 1:
+            faster = min(times, key=times.get)
+            status = f"faster={faster}"
+        elif not times:
             status = "error"
         else:
-            faster = "gemma3" if (t3 or 0) < (t4 or 0) else "gemma4"
-            status = f"faster={faster}"
+            status = ""
 
-        print(
-            f"{task_id:32} "
-            f"g3={t3}s/{c3}ch  g4={t4}s/{c4}ch  {status}"
-        )
+        print(f"{task_id:32} {'  '.join(parts)}  {status}")
 
     print("\nNote: quality still needs manual review task-by-task.")
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Compare Gemma 3 vs Gemma 4 via Ollama")
+    parser = argparse.ArgumentParser(description="Compare Gemma 3 vs Gemma 4 (e2b/e4b) via Ollama")
     parser.add_argument(
         "--model",
         choices=list(MODELS.keys()),
@@ -408,7 +412,7 @@ if __name__ == "__main__":
         show_comparison()
     elif args.suite:
         if not args.model:
-            parser.error("--suite requires --model {gemma3|gemma4}")
+            parser.error(f"--suite requires --model {{{','.join(MODELS.keys())}}}")
         try:
             tasks = load_tasks(args.tasks_file)
         except Exception as e:

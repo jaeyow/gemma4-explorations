@@ -1,6 +1,14 @@
 # Gemma 3 vs Gemma 4 Explorations
 
-A local benchmark comparing Gemma 3 and Gemma 4 running via [Ollama](https://ollama.com). The comparison covers both **speed** (tokens/sec, latency) and **response quality** — speed alone does not tell the full story. Quality is evaluated either manually or automatically using Claude as a judge.
+A local benchmark comparing three models running via [Ollama](https://ollama.com):
+
+| Key | Model |
+|---|---|
+| `gemma3` | `gemma3:4b` |
+| `gemma4e2b` | `gemma4:e2b` |
+| `gemma4e4b` | `gemma4:e4b` |
+
+The comparison covers both **speed** (tokens/sec, latency) and **response quality** — speed alone does not tell the full story. Quality is evaluated either manually or automatically using Claude as a judge.
 
 ---
 
@@ -33,11 +41,12 @@ curl http://localhost:11434   # prints "Ollama is running" if up
 ### 2. Download the models
 
 ```bash
-ollama pull gemma3
-ollama pull gemma4
+ollama pull gemma3:4b
+ollama pull gemma4:e2b
+ollama pull gemma4:e4b
 ```
 
-These pull the `latest` tag. Downloads may be several GB each. Verify with:
+Downloads may be several GB each. Verify with:
 
 ```bash
 ollama list
@@ -53,32 +62,38 @@ uv sync
 
 ## Running the Benchmark
 
-Because both models require significant RAM, they are run one at a time. Results are saved to disk so they can be compared after both have run.
+Because all three models require significant RAM, run them one at a time. Results are saved to disk and compared after all three have run.
 
 ### Step 1 — Run Gemma 3
 
-Load the model and run the suite:
-
 ```bash
-ollama run gemma3   # type /bye to exit
+ollama run gemma3:4b   # type /bye to exit
 uv run compare.py --suite --model gemma3 --suite-name mini_eval_v1 --tasks-file mini_eval_tasks.json
 ```
 
-### Step 2 — Switch to Gemma 4
+### Step 2 — Run Gemma 4 E2B
 
 ```bash
 ollama stop gemma3
-ollama run gemma4   # type /bye to exit
-uv run compare.py --suite --model gemma4 --suite-name mini_eval_v1 --tasks-file mini_eval_tasks.json
+ollama run gemma4:e2b   # type /bye to exit
+uv run compare.py --suite --model gemma4e2b --suite-name mini_eval_v1 --tasks-file mini_eval_tasks.json
 ```
 
-Check which model is loaded at any time:
+### Step 3 — Run Gemma 4 E4B
+
+```bash
+ollama stop gemma4:e2b
+ollama run gemma4:e4b   # type /bye to exit
+uv run compare.py --suite --model gemma4e4b --suite-name mini_eval_v1 --tasks-file mini_eval_tasks.json
+```
+
+Check which model is currently loaded at any time:
 
 ```bash
 ollama ps
 ```
 
-### Step 3 — Compare speed and output
+### Step 4 — Compare speed and output
 
 ```bash
 uv run compare.py --compare-suite --suite-name mini_eval_v1
@@ -86,7 +101,7 @@ uv run compare.py --compare-suite --suite-name mini_eval_v1
 
 This shows per-task timing, tokens/sec, and response length. **This only tells you which model was faster — not which was more accurate.**
 
-### Step 4 — Evaluate response quality
+### Step 5 — Evaluate response quality
 
 Speed metrics alone are not enough. To compare answer quality, either:
 
@@ -106,7 +121,8 @@ Open the result files directly and read through the responses:
 
 ```
 results/suites/mini_eval_v1/gemma3.json
-results/suites/mini_eval_v1/gemma4.json
+results/suites/mini_eval_v1/gemma4e2b.json
+results/suites/mini_eval_v1/gemma4e4b.json
 ```
 
 ---
@@ -120,14 +136,16 @@ results/suites/mini_eval_v1/gemma4.json
 | Text | ML concepts, math reasoning, coding/debugging, SQL, summarisation, translation, planning, safety, structured JSON output |
 | Multimodal (vision) | Image scene description, chart interpretation, grounded visual reasoning |
 
-Both Gemma 3 (4B+) and Gemma 4 support vision input — all 13 tasks run on both models. Sample images are in `images/`.
+All three models support vision input — all 13 tasks run on all models. Sample images are in `images/`.
 
 You can also run a single prompt instead of the full suite:
 
 ```bash
 uv run compare.py --model gemma3 "Your prompt here"
-ollama stop gemma3 && ollama run gemma4
-uv run compare.py --model gemma4 "Your prompt here"
+ollama stop gemma3 && ollama run gemma4:e2b
+uv run compare.py --model gemma4e2b "Your prompt here"
+ollama stop gemma4:e2b && ollama run gemma4:e4b
+uv run compare.py --model gemma4e4b "Your prompt here"
 uv run compare.py --compare
 ```
 

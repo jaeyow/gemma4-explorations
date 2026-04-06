@@ -4,7 +4,7 @@ import argparse
 from pathlib import Path
 
 RESULTS_DIR = Path("results")
-MODELS = ["gemma3", "gemma4"]
+MODELS = ["gemma3", "gemma4e2b", "gemma4e4b"]
 
 SCORE_PROMPT = """\
 You are evaluating an AI model's response to a task. Score it on a scale of 1–5.
@@ -119,20 +119,25 @@ def show_scored_comparison(suite_name: str) -> None:
         name: {r["task_id"]: r for r in data["results"]}
         for name, data in results.items()
     }
-    all_ids = sorted(set(by_task["gemma3"].keys()) | set(by_task["gemma4"].keys()))
+    all_ids = sorted(set().union(*[set(t.keys()) for t in by_task.values()]))
+    model_names = list(results.keys())
 
     for task_id in all_ids:
-        r3 = by_task["gemma3"].get(task_id, {})
-        r4 = by_task["gemma4"].get(task_id, {})
-        s3 = r3.get("score")
-        s4 = r4.get("score")
-        s3_str = f"{s3}/5" if isinstance(s3, int) else " — "
-        s4_str = f"{s4}/5" if isinstance(s4, int) else " — "
-        if isinstance(s3, int) and isinstance(s4, int):
-            edge = "gemma3 >" if s3 > s4 else ("gemma4 >" if s4 > s3 else "tie")
+        parts = []
+        scores = {}
+        for name in model_names:
+            r = by_task[name].get(task_id, {})
+            s = r.get("score")
+            parts.append(f"{name}={f'{s}/5' if isinstance(s, int) else ' — '}")
+            if isinstance(s, int):
+                scores[name] = s
+        if len(scores) > 1:
+            best_score = max(scores.values())
+            winners = [n for n, s in scores.items() if s == best_score]
+            edge = "tie" if len(winners) > 1 else f"{winners[0]} >"
         else:
             edge = ""
-        print(f"{task_id:32} gemma3={s3_str}  gemma4={s4_str}  {edge}")
+        print(f"{task_id:32} {'  '.join(parts)}  {edge}")
 
 
 if __name__ == "__main__":

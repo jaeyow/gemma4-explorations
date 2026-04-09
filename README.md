@@ -178,6 +178,7 @@ xychart-beta
 ### Per-task latency breakdown
 
 ```mermaid
+%%{init: {'themeVariables': {'xyChart': {'plotColorPalette': '#ff0000,#0000ff,#00aa00'}}}}%%
 xychart-beta
     title "Per-task latency in seconds (lower is better)"
     x-axis ["t01", "t02", "t03", "t04", "t05", "t06", "t07", "t08", "t09", "t10", "t11", "t12", "t13"]
@@ -187,7 +188,9 @@ xychart-beta
     line [13.20, 7.43, 7.73, 10.38, 1.13, 4.48, 10.59, 11.06, 7.30, 1.21, 2.45, 3.83, 5.40]
 ```
 
-_t01=foundations\_ml, t02=math, t03=coding, t04=sql, t05=summarisation, t06=translation, t07=planning, t08=safety, t09=structured\_output, t10=multimodal\_text, t11=image\_scene, t12=chart, t13=image\_reasoning_
+**Legend:** 🔴 `gemma3:4b` · 🔵 `gemma4:e2b` · 🟢 `gemma4:e4b`
+
+**Tasks:** t01=foundations\_ml · t02=math · t03=coding · t04=sql · t05=summarisation · t06=translation · t07=planning · t08=safety · t09=structured\_output · t10=multimodal\_text · t11=image\_scene · t12=chart · t13=image\_reasoning
 
 ### Summary
 

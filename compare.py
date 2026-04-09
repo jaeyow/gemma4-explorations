@@ -3,18 +3,27 @@ import json
 import os
 import time
 import argparse
+import requests
 from pathlib import Path
 from statistics import mean
 
 from openai import OpenAI
 
-# Ollama exposes an OpenAI-compatible API at /v1.
-# To switch providers, change OPENAI_BASE_URL and OPENAI_API_KEY in your environment.
-# e.g. for real OpenAI: OPENAI_BASE_URL=https://api.openai.com/v1  OPENAI_API_KEY=sk-...
-BASE_URL = os.environ.get("OPENAI_BASE_URL", "http://localhost:11434/v1")
-API_KEY = os.environ.get("OPENAI_API_KEY", "ollama")  # Ollama accepts any non-empty string
+# --- Backend selection ---
+# Set USE_OLLAMA_NATIVE=1 to use Ollama's native /api/chat endpoint.
+# This enables think:false for Gemma 4, giving a fair no-thinking comparison.
+# Leave unset (default) to use the OpenAI-compatible /v1 endpoint, which
+# supports any OpenAI-compatible provider (Groq, real OpenAI, etc.).
+USE_OLLAMA_NATIVE = os.environ.get("USE_OLLAMA_NATIVE", "").lower() in ("1", "true", "yes")
 
-client = OpenAI(base_url=BASE_URL, api_key=API_KEY)
+OLLAMA_BASE_URL = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434")
+
+# OpenAI-compatible client (used when USE_OLLAMA_NATIVE is not set)
+OPENAI_BASE_URL = os.environ.get("OPENAI_BASE_URL", "http://localhost:11434/v1")
+OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "ollama")
+openai_client = OpenAI(base_url=OPENAI_BASE_URL, api_key=OPENAI_API_KEY)
+
+GEMMA4_MODELS = {"gemma4:e2b", "gemma4:e4b"}
 
 MODELS = {
     "gemma3": "gemma3:4b",
@@ -103,38 +112,16 @@ DEFAULT_TASKS = [
 
 
 def query_model(model: str, prompt: str, image_file: str | None = None) -> dict:
-    messages: list[dict] = []
-
-    if image_file:
-        image_bytes = Path(image_file).read_bytes()
-        b64 = base64.b64encode(image_bytes).decode()
-        messages.append({
-            "role": "user",
-            "content": [
-                {"type": "text", "text": prompt},
-                {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}"}},
-            ],
-        })
-    else:
-        messages.append({"role": "user", "content": prompt})
+    b64 = base64.b64encode(Path(image_file).read_bytes()).decode() if image_file else None
 
     start = time.perf_counter()
     try:
-        response = client.chat.completions.create(
-            model=model,
-            messages=messages,
-        )
-        elapsed = time.perf_counter() - start
-        usage = response.usage
-        return {
-            "model": model,
-            "prompt": prompt,
-            "response": response.choices[0].message.content,
-            "elapsed_seconds": round(elapsed, 2),
-            "eval_count": usage.completion_tokens if usage else None,
-            "prompt_eval_count": usage.prompt_tokens if usage else None,
-            "error": None,
-        }
+        if USE_OLLAMA_NATIVE:
+            result = _query_ollama_native(model, prompt, b64, start)
+        else:
+            result = _query_openai(model, prompt, b64, start)
+        result["prompt"] = prompt
+        return result
     except Exception as e:
         elapsed = time.perf_counter() - start
         return {
@@ -148,14 +135,72 @@ def query_model(model: str, prompt: str, image_file: str | None = None) -> dict:
         }
 
 
+def _query_ollama_native(model: str, prompt: str, b64: str | None, start: float) -> dict:
+    # Ollama native image format: base64 string in a top-level "images" list on the message
+    message: dict = {"role": "user", "content": prompt}
+    if b64:
+        message["images"] = [b64]
+    options: dict = {"num_predict": 512}
+    if model in GEMMA4_MODELS:
+        options["num_ctx"] = 2048
+    payload: dict = {
+        "model": model,
+        "messages": [message],
+        "stream": False,
+        "options": options,
+    }
+    if model in GEMMA4_MODELS:
+        payload["think"] = False
+    resp = requests.post(f"{OLLAMA_BASE_URL}/api/chat", json=payload, timeout=120)
+    resp.raise_for_status()
+    data = resp.json()
+    elapsed = time.perf_counter() - start
+    return {
+        "model": model,
+        "response": data["message"]["content"],
+        "elapsed_seconds": round(elapsed, 2),
+        "eval_count": data.get("eval_count"),
+        "prompt_eval_count": data.get("prompt_eval_count"),
+        "error": None,
+    }
+
+
+def _query_openai(model: str, prompt: str, b64: str | None, start: float) -> dict:
+    # OpenAI image format: image_url content block with a data URI
+    if b64:
+        messages = [{"role": "user", "content": [
+            {"type": "text", "text": prompt},
+            {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{b64}"}},
+        ]}]
+    else:
+        messages = [{"role": "user", "content": prompt}]
+    response = openai_client.chat.completions.create(
+        model=model,
+        messages=messages,
+        max_tokens=512,
+        extra_body={"options": {"num_ctx": 2048} if model in GEMMA4_MODELS else {}},
+    )
+    elapsed = time.perf_counter() - start
+    usage = response.usage
+    return {
+        "model": model,
+        "response": response.choices[0].message.content,
+        "elapsed_seconds": round(elapsed, 2),
+        "eval_count": usage.completion_tokens if usage else None,
+        "prompt_eval_count": usage.prompt_tokens if usage else None,
+        "error": None,
+    }
+
+
 def print_result(result: dict) -> None:
     sep = "-" * 60
     print(f"\n{sep}")
     print(f"Model : {result['model']}")
     print(f"Time  : {result['elapsed_seconds']}s")
     if result["eval_count"] is not None:
-        tokens_per_sec = round(result["eval_count"] / result["elapsed_seconds"], 1)
-        print(f"Tokens: {result['eval_count']} ({tokens_per_sec} tok/s)")
+        total_tokens = result["eval_count"] + (result.get("prompt_eval_count") or 0)
+        tokens_per_sec = round(total_tokens / result["elapsed_seconds"], 1)
+        print(f"Tokens: {result['eval_count']} completion + {result.get('prompt_eval_count') or 0} prompt ({tokens_per_sec} tok/s)")
     print(sep)
     if result["error"]:
         print(f"ERROR : {result['error']}")
@@ -266,9 +311,12 @@ def summarize_suite(results: list[dict]) -> dict:
     eval_counts = [r["eval_count"] for r in successful if r.get("eval_count") is not None]
     response_chars = [len(r.get("response") or "") for r in successful]
 
+    prompt_eval_counts = [r["prompt_eval_count"] for r in successful if r.get("prompt_eval_count") is not None]
     total_elapsed = round(sum(elapsed), 2) if elapsed else 0.0
     total_eval = sum(eval_counts) if eval_counts else 0
-    tok_per_sec = round(total_eval / total_elapsed, 1) if total_elapsed > 0 and total_eval > 0 else None
+    total_prompt_eval = sum(prompt_eval_counts) if prompt_eval_counts else 0
+    total_tokens = total_eval + total_prompt_eval
+    tok_per_sec = round(total_tokens / total_elapsed, 1) if total_elapsed > 0 and total_tokens > 0 else None
 
     return {
         "successful_tasks": len(successful),
@@ -318,7 +366,8 @@ def show_comparison() -> None:
     for name, result in results.items():
         tps = ""
         if result["eval_count"] and result["elapsed_seconds"]:
-            tps = f"  {round(result['eval_count'] / result['elapsed_seconds'], 1)} tok/s"
+            total_tokens = result["eval_count"] + (result.get("prompt_eval_count") or 0)
+            tps = f"  {round(total_tokens / result['elapsed_seconds'], 1)} tok/s"
         print(f"{name:10} {result['elapsed_seconds']}s{tps}")
 
 

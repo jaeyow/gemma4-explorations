@@ -1,0 +1,18 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python3 -c ':*)",
+      "Bash(curl -s http://localhost:11434/v1/chat/completions -H 'Content-Type: application/json' -d '{:*)",
+      "Bash(python3 -c \"import json,sys; d=json.load\\(sys.stdin\\); print\\(json.dumps\\(d['choices'][0], indent=2\\)\\)\")",
+      "Bash(curl -s http://localhost:11434/api/show -d '{\"name\":\"gemma4:e4b\"}')",
+      "Bash(curl -s http://localhost:11434/api/chat -d '{:*)",
+      "Bash(python3 -c \"import json,sys; d=json.load\\(sys.stdin\\); print\\(json.dumps\\(d, indent=2\\)\\)\")",
+      "Bash(python3 -c \"import json,sys; d=json.load\\(sys.stdin\\); print\\(json.dumps\\(d['choices'][0], indent=2\\)\\); print\\('usage:', d.get\\('usage'\\)\\)\")",
+      "WebFetch(domain:medium.com)",
+      "WebFetch(domain:apidog.com)",
+      "WebFetch(domain:ghost.codersera.com)",
+      "Bash(uv run:*)",
+      "Bash(ollama show:*)"
+    ]
+  }
+}

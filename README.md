@@ -68,7 +68,7 @@ Because all three models require significant RAM, run them one at a time. Result
 
 ```bash
 ollama run gemma3:4b   # type /bye to exit
-uv run compare.py --suite --model gemma3 --suite-name mini_eval_v1 --tasks-file mini_eval_tasks.json
+USE_OLLAMA_NATIVE=1 uv run compare.py --suite --model gemma3 --suite-name mini_eval_v1 --tasks-file mini_eval_tasks.json
 ```
 
 ### Step 2 — Run Gemma 4 E2B
@@ -76,7 +76,7 @@ uv run compare.py --suite --model gemma3 --suite-name mini_eval_v1 --tasks-file 
 ```bash
 ollama stop gemma3
 ollama run gemma4:e2b   # type /bye to exit
-uv run compare.py --suite --model gemma4e2b --suite-name mini_eval_v1 --tasks-file mini_eval_tasks.json
+USE_OLLAMA_NATIVE=1 uv run compare.py --suite --model gemma4e2b --suite-name mini_eval_v1 --tasks-file mini_eval_tasks.json
 ```
 
 ### Step 3 — Run Gemma 4 E4B
@@ -84,7 +84,7 @@ uv run compare.py --suite --model gemma4e2b --suite-name mini_eval_v1 --tasks-fi
 ```bash
 ollama stop gemma4:e2b
 ollama run gemma4:e4b   # type /bye to exit
-uv run compare.py --suite --model gemma4e4b --suite-name mini_eval_v1 --tasks-file mini_eval_tasks.json
+USE_OLLAMA_NATIVE=1 uv run compare.py --suite --model gemma4e4b --suite-name mini_eval_v1 --tasks-file mini_eval_tasks.json
 ```
 
 Check which model is currently loaded at any time:
@@ -141,11 +141,11 @@ All three models support vision input — all 13 tasks run on all models. Sample
 You can also run a single prompt instead of the full suite:
 
 ```bash
-uv run compare.py --model gemma3 "Your prompt here"
+USE_OLLAMA_NATIVE=1 uv run compare.py --model gemma3 "Your prompt here"
 ollama stop gemma3 && ollama run gemma4:e2b
-uv run compare.py --model gemma4e2b "Your prompt here"
+USE_OLLAMA_NATIVE=1 uv run compare.py --model gemma4e2b "Your prompt here"
 ollama stop gemma4:e2b && ollama run gemma4:e4b
-uv run compare.py --model gemma4e4b "Your prompt here"
+USE_OLLAMA_NATIVE=1 uv run compare.py --model gemma4e4b "Your prompt here"
 uv run compare.py --compare
 ```
 
@@ -153,14 +153,38 @@ uv run compare.py --compare
 
 ## How It Works
 
-- `compare.py` uses the **OpenAI Python SDK** pointed at Ollama's OpenAI-compatible endpoint (`http://localhost:11434/v1`). This means you can swap Ollama for any OpenAI-compatible provider by setting two environment variables:
+`compare.py` supports two backends, controlled by the `USE_OLLAMA_NATIVE` environment variable:
 
-  ```bash
-  export OPENAI_BASE_URL=https://api.openai.com/v1
-  export OPENAI_API_KEY=sk-...
-  ```
+### Ollama native backend (recommended for local benchmarking)
 
-  When these are not set, it defaults to Ollama running locally.
+```bash
+USE_OLLAMA_NATIVE=1 uv run compare.py ...
+```
+
+Calls Ollama's native `/api/chat` endpoint directly. This enables `think: false` for Gemma 4 models, suppressing the internal reasoning phase so responses are directly comparable to Gemma 3. Context size is fixed at 8K (`num_ctx: 8192`) and output is capped at 512 tokens (`num_predict: 512`) for both models.
+
+To use a non-default Ollama URL:
+
+```bash
+OLLAMA_BASE_URL=http://my-server:11434 USE_OLLAMA_NATIVE=1 uv run compare.py ...
+```
+
+### OpenAI-compatible backend (default, provider-portable)
+
+```bash
+uv run compare.py ...
+```
+
+Uses the **OpenAI Python SDK** pointed at Ollama's OpenAI-compatible endpoint (`http://localhost:11434/v1`). You can swap Ollama for any OpenAI-compatible provider by setting:
+
+```bash
+export OPENAI_BASE_URL=https://api.openai.com/v1
+export OPENAI_API_KEY=sk-...
+```
+
+Note: Gemma 4's thinking mode cannot be disabled via this endpoint, so responses may be empty if the model exhausts its token budget on internal reasoning before producing output.
+
+---
 
 - `evaluate.py` calls the Anthropic API using `claude-opus-4-6` as the judge.
 - Results are stored as JSON under `results/`.
